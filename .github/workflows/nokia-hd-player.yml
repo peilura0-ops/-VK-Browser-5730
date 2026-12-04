@@ -28,9 +28,9 @@ jobs:
             -classpath "$API_CP" -d target/raw \
             src/main/java/NokiaHDPlayer.java
           {
-            echo "-injars target/raw"
-            echo "-outjars target/classes"
-            find target/deps -name '*.jar' -print | while read f; do echo "-libraryjars $f"; done
+            echo "-injars $PWD/target/raw"
+            echo "-outjars $PWD/target/classes"
+            find "$PWD/target/deps" -name '*.jar' -print | while read f; do echo "-libraryjars $f"; done
             echo "-dontshrink"
             echo "-dontoptimize"
             echo "-dontobfuscate"
