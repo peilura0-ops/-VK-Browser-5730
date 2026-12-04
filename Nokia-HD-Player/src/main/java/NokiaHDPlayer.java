@@ -401,11 +401,15 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
                     }
                 }
             });
-            vc.setDisplayFullScreen(true);
+            // Show the GUI video item before starting playback. On MIDP devices,
+            // starting first can leave the video surface black on the initial screen.
+            // USE_GUI_PRIMITIVE does not use setDisplayFullScreen(); that method is
+            // intended for direct-video display mode.
+            display.setCurrent(screen);
             player.prefetch();
             player.start();
             status = "Playing";
-            display.setCurrent(screen);
+            home.repaint();
         } catch (Exception ex) {
             closePlayer();
             status = "Cannot play this source";
