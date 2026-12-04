@@ -18,6 +18,10 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
     private final Command findStream = new Command("Find stream from page", Command.SCREEN, 3);
     private final Command exit = new Command("Exit", Command.EXIT, 4);
     private Player player;
+    private String currentLocator;
+    private VideoControl videoControl;
+    private boolean paused;
+    private boolean directMode;
 
     public NokiaHDPlayer() { home = new HomeScreen(); }
 
@@ -217,8 +221,7 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
                 if (eq > 0) {
                     int q = eq + 1;
                     while (q < tag.length() && tag.charAt(q) <= ' ') q++;
-                    if (q < tag.length() && (tag.charAt(q) == '"' || tag.charAt(q) == '\'')) {
-                        char quote = tag.charAt(q++);
+                    if (q < tag.length() && (tag.charAt(q) == '"' || tag.charAt(q) == '\'')) {                        char quote = tag.charAt(q++);
                         int finish = tag.indexOf(quote, q);
                         if (finish > q) return tag.substring(q, finish);
                     }
@@ -371,8 +374,13 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         return "Try a direct MP4/3GP media URL. Redirects are followed automatically, but the phone still needs a compatible codec.";
     }
 
-    /** Accepts local files and HTTP(S) links, including ordinary redirect URLs. */
+    /** Start playback using direct video output first; offer GUI output as a fallback. */
     private void play(String locator) {
+        currentLocator = locator;
+        startPlayback(locator, true);
+    }
+
+    private void startPlayback(String locator, boolean useDirectVideo) {
         closePlayer();
         status = "Opening video...";
         home.repaint();
@@ -380,42 +388,107 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
             String playableLocator = locator;
             if (locator.startsWith("http://") || locator.startsWith("https://"))
                 playableLocator = followRedirects(locator);
+
             player = Manager.createPlayer(playableLocator);
             player.realize();
-            VideoControl vc = (VideoControl)player.getControl("VideoControl");
-            if (vc == null) throw new MediaException("VideoControl is unavailable");
-            Item video = (Item)vc.initDisplayMode(VideoControl.USE_GUI_PRIMITIVE, null);
-            if (video == null) throw new MediaException("Video display is unavailable");
+            videoControl = (VideoControl)player.getControl("VideoControl");
+            if (videoControl == null)
+                throw new MediaException("VideoControl unavailable: audio-only source or unsupported video codec");
 
-            Form screen = new Form("Now playing");
-            screen.append(video);
-            screen.addCommand(new Command("Stop", Command.STOP, 1));
-            screen.addCommand(new Command("Home", Command.BACK, 2));
-            screen.setCommandListener(new CommandListener() {
-                public void commandAction(Command c, Displayable d) {
-                    if (c.getCommandType() == Command.STOP || c.getCommandType() == Command.BACK) {
-                        closePlayer();
-                        status = "Stopped";
-                        display.setCurrent(home);
-                        home.repaint();
+            if (useDirectVideo) {
+                final VideoCanvas canvas = new VideoCanvas();
+                videoControl.initDisplayMode(VideoControl.USE_DIRECT_VIDEO, canvas);
+                videoControl.setDisplayFullScreen(true);
+                videoControl.setVisible(true);
+                canvas.addCommand(new Command("Pause", Command.ITEM, 1));
+                canvas.addCommand(new Command("GUI view", Command.SCREEN, 2));
+                canvas.addCommand(new Command("Stop", Command.STOP, 3));
+                canvas.addCommand(new Command("Home", Command.BACK, 4));
+                canvas.setCommandListener(new CommandListener() {
+                    public void commandAction(Command c, Displayable d) {
+                        handlePlaybackCommand(c);
                     }
-                }
-            });
-            // Show the GUI video item before starting playback. On MIDP devices,
-            // starting first can leave the video surface black on the initial screen.
-            // USE_GUI_PRIMITIVE does not use setDisplayFullScreen(); that method is
-            // intended for direct-video display mode.
-            display.setCurrent(screen);
+                });
+                directMode = true;
+                display.setCurrent(canvas);
+            } else {
+                Item video = (Item)videoControl.initDisplayMode(VideoControl.USE_GUI_PRIMITIVE, null);
+                if (video == null) throw new MediaException("GUI video item unavailable");
+                Form screen = new Form("Now playing");
+                screen.append(video);
+                screen.append("Output: GUI video component");
+                screen.append("If this stays black, use Direct view.");
+                screen.addCommand(new Command("Pause", Command.ITEM, 1));
+                screen.addCommand(new Command("Direct view", Command.SCREEN, 2));
+                screen.addCommand(new Command("Stop", Command.STOP, 3));
+                screen.addCommand(new Command("Home", Command.BACK, 4));
+                screen.setCommandListener(new CommandListener() {
+                    public void commandAction(Command c, Displayable d) {
+                        handlePlaybackCommand(c);
+                    }
+                });
+                directMode = false;
+                display.setCurrent(screen);
+            }
+
             player.prefetch();
             player.start();
+            paused = false;
             status = "Playing";
             home.repaint();
         } catch (Exception ex) {
             closePlayer();
-            status = "Cannot play this source";
+            status = "Cannot play source";
             home.repaint();
-            showError("The phone could not play this source. " + linkHint(locator) +
-                "\n\nDetails: " + ex.toString());
+            if (useDirectVideo) {
+                // Some S60 firmware builds expose only the GUI video primitive.
+                startPlayback(locator, false);
+                return;
+            }
+            showError("Video output could not be initialized. " + linkHint(locator) +
+                "\n\nDetails: " + ex.toString() +
+                "\n\nIf sound works but the picture is black in both views, the file's video codec may not be supported by the phone.");
+        }
+    }
+
+    private void handlePlaybackCommand(Command c) {
+        int type = c.getCommandType();
+        if (type == Command.ITEM) {
+            try {
+                if (player == null) return;
+                if (paused) {
+                    player.start();
+                    paused = false;
+                    status = "Playing";
+                } else {
+                    player.stop();
+                    paused = true;
+                    status = "Paused";
+                }
+                home.repaint();
+            } catch (Exception ex) {
+                showError("Playback control failed: " + ex.toString());
+            }
+        } else if (type == Command.SCREEN) {
+            String locator = currentLocator;
+            if (locator != null) startPlayback(locator, !directMode);
+        } else if (type == Command.STOP || type == Command.BACK) {
+            closePlayer();
+            currentLocator = null;
+            status = "Stopped";
+            display.setCurrent(home);
+            home.repaint();
+        }
+    }
+
+    /** Direct-video surface for devices whose JSR-135 implementation supports it. */
+    private final class VideoCanvas extends Canvas {
+        protected void paint(Graphics g) {
+            g.setColor(0, 0, 0);
+            g.fillRect(0, 0, getWidth(), getHeight());
+            g.setColor(220, 235, 245);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+            g.drawString(paused ? "PAUSED" : "VIDEO OUTPUT", 5, 5, Graphics.TOP | Graphics.LEFT);
         }
     }
 
@@ -425,6 +498,8 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
             try { player.close(); } catch (Exception ignored) { }
             player = null;
         }
+        videoControl = null;
+        paused = false;
     }
 
     private void showError(String message) {
