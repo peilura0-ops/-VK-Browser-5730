@@ -7,6 +7,8 @@
 class QLineEdit;
 class QToolButton;
 class QWebView;
+class QTabWidget;
+class QMenu;
 
 class BrowserWindow : public QMainWindow
 {
@@ -21,15 +23,27 @@ private slots:
     void updateWindowTitle(const QString &title);
     void goHome();
     void toggleFullscreen();
+    void createTab();
+    void closeTab(int index);
+    void currentTabChanged(int index);
+    void addBookmark();
+    void openBookmark();
 
 private:
+    QWebView *currentView() const;
+    QWebView *makeView(const QUrl &url);
+    void rebuildBookmarksMenu();
+
     QLineEdit *m_address;
-    QWebView *m_view;
+    QTabWidget *m_tabs;
     QToolButton *m_back;
     QToolButton *m_forward;
     QToolButton *m_reload;
     QToolButton *m_home;
+    QToolButton *m_newTab;
+    QToolButton *m_bookmark;
     QToolButton *m_fullscreen;
+    QMenu *m_bookmarksMenu;
 };
 
 #endif
