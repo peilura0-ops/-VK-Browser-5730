@@ -15,6 +15,8 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
     private String status = "Ready";
     private final Command open = new Command("Browse files", Command.SCREEN, 1);
     private final Command openUrl = new Command("Open URL", Command.SCREEN, 2);
+    private final Command setResolver = new Command("Set resolver", Command.SCREEN, 3);
+    private String resolverEndpoint = "";
     private final Command exit = new Command("Exit", Command.EXIT, 3);
     private Player player;
 
@@ -27,6 +29,7 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
     public void commandAction(Command c, Displayable d) {
         if (c == open) showRoots();
         else if (c == openUrl) showUrlInput();
+        else if (c == setResolver) showResolverInput();
         else if (c == exit) { closePlayer(); notifyDestroyed(); }
     }
 
@@ -35,6 +38,7 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         HomeScreen() {
             addCommand(open);
             addCommand(openUrl);
+            addCommand(setResolver);
             addCommand(exit);
             setCommandListener(NokiaHDPlayer.this);
         }
@@ -102,6 +106,57 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         display.setCurrent(box);
     }
 
+    private void showResolverInput() {
+        final TextBox box = new TextBox("Worker URL", resolverEndpoint, 512, TextField.URL);
+        final Command save = new Command("Save", Command.OK, 1);
+        final Command back = new Command("Back", Command.BACK, 2);
+        box.addCommand(save); box.addCommand(back);
+        box.setCommandListener(new CommandListener() {
+            public void commandAction(Command c, Displayable d) {
+                if (c == back) { display.setCurrent(home); return; }
+                if (c == save) {
+                    String v = trim(box.getString());
+                    if (v.length() > 0 && !v.startsWith("https://") && !v.startsWith("http://")) { showError("Enter an HTTP/HTTPS Worker URL"); return; }
+                    resolverEndpoint = v;
+                    status = v.length() == 0 ? "Resolver disabled" : "Resolver set";
+                    home.repaint(); display.setCurrent(home);
+                }
+            }
+        });
+        display.setCurrent(box);
+    }
+
+    private String encodeQuery(String value) throws Exception {
+        byte[] bytes = value.getBytes("UTF-8");
+        StringBuffer out = new StringBuffer();
+        char[] hex = "0123456789ABCDEF".toCharArray();
+        for (int i = 0; i < bytes.length; i++) {
+            int b = bytes[i] & 255;
+            if ((b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 45 || b == 95 || b == 46 || b == 126) out.append((char)b);
+            else { out.append("%"); out.append(hex[(b >> 4) & 15]); out.append(hex[b & 15]); }
+        }
+        return out.toString();
+    }
+
+    private String resolveWithWorker(String address) throws Exception {
+        if (resolverEndpoint.length() == 0) return address;
+        String sep = resolverEndpoint.indexOf("?") >= 0 ? "&" : "?";
+        HttpConnection c = null; InputStream in = null;
+        try {
+            c = (HttpConnection)Connector.open(resolverEndpoint + sep + "url=" + encodeQuery(address), Connector.READ, true);
+            c.setRequestMethod(HttpConnection.GET);
+            int code = c.getResponseCode();
+            in = code >= 200 && code < 300 ? c.openInputStream() : c.openDataInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            int b; while ((b = in.read()) != -1) out.write(b);
+            String answer = new String(out.toByteArray(), "UTF-8");
+            if (code != HttpConnection.HTTP_OK || !answer.startsWith("OK" + (char)10)) throw new IOException(answer);
+            return trim(answer.substring(3));
+        } finally {
+            if (in != null) try { in.close(); } catch (IOException ignored) { }
+            if (c != null) try { c.close(); } catch (IOException ignored) { }
+        }
+    }
     private String trim(String s) {
         int a = 0, b = s.length();
         while (a < b && s.charAt(a) <= ' ') a++;
@@ -227,8 +282,10 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         home.repaint();
         try {
             String playableLocator = locator;
-            if (locator.startsWith("http://") || locator.startsWith("https://"))
-                playableLocator = followRedirects(locator);
+            if (locator.startsWith("http://") || locator.startsWith("https://")) {
+                playableLocator = resolveWithWorker(locator);
+                playableLocator = followRedirects(playableLocator);
+            }
             player = Manager.createPlayer(playableLocator);
             player.realize();
             VideoControl vc = (VideoControl)player.getControl("VideoControl");
