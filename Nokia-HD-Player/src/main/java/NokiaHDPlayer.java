@@ -4,6 +4,7 @@ import javax.microedition.media.*;
 import javax.microedition.media.control.*;
 import javax.microedition.io.*;
 import javax.microedition.io.file.*;
+import javax.microedition.rms.*;
 import java.io.*;
 import java.util.Enumeration;
 import java.util.Vector;
@@ -16,14 +17,21 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
     private final Command open = new Command("Browse files", Command.SCREEN, 1);
     private final Command openUrl = new Command("Open URL", Command.SCREEN, 2);
     private final Command findStream = new Command("Find stream from page", Command.SCREEN, 3);
-    private final Command exit = new Command("Exit", Command.EXIT, 4);
+    private final Command library = new Command("Library", Command.SCREEN, 4);
+    private final Command exit = new Command("Exit", Command.EXIT, 5);
+    private final Vector history = new Vector();
+    private final Vector bookmarks = new Vector();
+    private final Vector playlist = new Vector();
+    private int playlistIndex = -1;
+    private String savedLocator;
+    private long savedPosition;
     private Player player;
     private String currentLocator;
     private VideoControl videoControl;
     private boolean paused;
     private boolean directMode;
 
-    public NokiaHDPlayer() { home = new HomeScreen(); }
+    public NokiaHDPlayer() { loadLibrary(); home = new HomeScreen(); }
 
     protected void startApp() { display.setCurrent(home); }
     protected void pauseApp() { }
@@ -33,6 +41,7 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         if (c == open) showRoots();
         else if (c == openUrl) showUrlInput();
         else if (c == findStream) showPageInput();
+        else if (c == library) showLibrary();
         else if (c == exit) { closePlayer(); notifyDestroyed(); }
     }
 
@@ -42,6 +51,7 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
             addCommand(open);
             addCommand(openUrl);
             addCommand(findStream);
+            addCommand(library);
             addCommand(exit);
             setCommandListener(NokiaHDPlayer.this);
         }
@@ -296,11 +306,16 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
             return;
         } finally { if (dir != null) try { dir.close(); } catch (IOException ignored) { } }
 
+        list.addCommand(new Command("Add to playlist", Command.SCREEN, 2));
         list.addCommand(new Command("Back", Command.BACK, 1));
         list.setCommandListener(new CommandListener() {
             public void commandAction(Command c, Displayable d) {
                 if (c.getCommandType() == Command.BACK) { showRoots(); return; }
                 int i = list.getSelectedIndex();
+                if ("Add to playlist".equals(c.getLabel())) {
+                    if (i >= 0 && i < targets.size()) { String t = (String)targets.elementAt(i); if (!"..".equals(t) && !t.endsWith("/")) { addUnique(playlist, t); saveLibrary(); status = "Added to playlist"; home.repaint(); } }
+                    return;
+                }
                 if (i < 0 || i >= targets.size()) return;
                 String target = (String)targets.elementAt(i);
                 if ("..".equals(target)) {
@@ -376,7 +391,14 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
 
     /** Start playback using direct video output first; offer GUI output as a fallback. */
     private void play(String locator) {
+        rememberPosition();
         currentLocator = locator;
+        addUnique(playlist, locator);
+        playlistIndex = indexOf(playlist, locator);
+        addFront(history, locator, 20);
+        savedLocator = locator;
+        savedPosition = 0;
+        saveLibrary();
         startPlayback(locator, true);
     }
 
@@ -402,8 +424,13 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
                 videoControl.setVisible(true);
                 canvas.addCommand(new Command("Pause", Command.ITEM, 1));
                 canvas.addCommand(new Command("GUI view", Command.SCREEN, 2));
-                canvas.addCommand(new Command("Stop", Command.STOP, 3));
-                canvas.addCommand(new Command("Home", Command.BACK, 4));
+                canvas.addCommand(new Command("Bookmark", Command.ITEM, 3));
+                canvas.addCommand(new Command("-30s", Command.ITEM, 4));
+                canvas.addCommand(new Command("+30s", Command.ITEM, 5));
+                canvas.addCommand(new Command("Next", Command.ITEM, 6));
+                canvas.addCommand(new Command("Previous", Command.ITEM, 7));
+                canvas.addCommand(new Command("Stop", Command.STOP, 8));
+                canvas.addCommand(new Command("Home", Command.BACK, 9));
                 canvas.setCommandListener(new CommandListener() {
                     public void commandAction(Command c, Displayable d) {
                         handlePlaybackCommand(c);
@@ -420,8 +447,13 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
                 screen.append("If this stays black, use Direct view.");
                 screen.addCommand(new Command("Pause", Command.ITEM, 1));
                 screen.addCommand(new Command("Direct view", Command.SCREEN, 2));
-                screen.addCommand(new Command("Stop", Command.STOP, 3));
-                screen.addCommand(new Command("Home", Command.BACK, 4));
+                screen.addCommand(new Command("Bookmark", Command.ITEM, 3));
+                screen.addCommand(new Command("-30s", Command.ITEM, 4));
+                screen.addCommand(new Command("+30s", Command.ITEM, 5));
+                screen.addCommand(new Command("Next", Command.ITEM, 6));
+                screen.addCommand(new Command("Previous", Command.ITEM, 7));
+                screen.addCommand(new Command("Stop", Command.STOP, 8));
+                screen.addCommand(new Command("Home", Command.BACK, 9));
                 screen.setCommandListener(new CommandListener() {
                     public void commandAction(Command c, Displayable d) {
                         handlePlaybackCommand(c);
@@ -436,6 +468,7 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
             paused = false;
             status = "Playing";
             home.repaint();
+            saveLibrary();
         } catch (Exception ex) {
             closePlayer();
             status = "Cannot play source";
@@ -452,33 +485,131 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
     }
 
     private void handlePlaybackCommand(Command c) {
+        String label = c.getLabel();
         int type = c.getCommandType();
+        if ("Bookmark".equals(label)) { if (currentLocator != null) { addUnique(bookmarks, currentLocator); saveLibrary(); status = "Bookmarked"; home.repaint(); } return; }
+        if ("-30s".equals(label)) { seekBy(-30000L); return; }
+        if ("+30s".equals(label)) { seekBy(30000L); return; }
+        if ("Next".equals(label)) { playPlaylist(playlistIndex + 1); return; }
+        if ("Previous".equals(label)) { playPlaylist(playlistIndex - 1); return; }
         if (type == Command.ITEM) {
             try {
                 if (player == null) return;
-                if (paused) {
-                    player.start();
-                    paused = false;
-                    status = "Playing";
-                } else {
-                    player.stop();
-                    paused = true;
-                    status = "Paused";
-                }
+                if (paused) { player.start(); paused = false; status = "Playing"; }
+                else { rememberPosition(); player.stop(); paused = true; status = "Paused"; }
                 home.repaint();
-            } catch (Exception ex) {
-                showError("Playback control failed: " + ex.toString());
-            }
+            } catch (Exception ex) { showError("Playback control failed: " + ex.toString()); }
         } else if (type == Command.SCREEN) {
             String locator = currentLocator;
-            if (locator != null) startPlayback(locator, !directMode);
+            if (locator != null) { rememberPosition(); startPlayback(locator, !directMode); }
         } else if (type == Command.STOP || type == Command.BACK) {
-            closePlayer();
-            currentLocator = null;
-            status = "Stopped";
-            display.setCurrent(home);
-            home.repaint();
+            rememberPosition(); closePlayer(); currentLocator = null; status = "Stopped"; display.setCurrent(home); home.repaint(); saveLibrary();
         }
+    }
+
+    private void seekBy(long delta) {
+        try {
+            if (player == null) return;
+            long duration = player.getDuration(), target = player.getMediaTime() + delta;
+            if (target < 0) target = 0;
+            if (duration > 0 && target > duration) target = duration;
+            player.setMediaTime(target);
+            status = "Position: " + (target / 1000000L) + " sec"; home.repaint();
+        } catch (Exception ex) { showError("Seeking is not supported by this media: " + ex.toString()); }
+    }
+
+    private void playPlaylist(int index) {
+        if (index < 0 || index >= playlist.size()) { showError("No more videos in the playlist."); return; }
+        playlistIndex = index; play((String)playlist.elementAt(index));
+    }
+
+    private void showLibrary() {
+        final List menu = new List("Video library", List.IMPLICIT);
+        menu.append("Continue watching", null);
+        menu.append("Playlist (" + playlist.size() + ")", null);
+        menu.append("Bookmarks (" + bookmarks.size() + ")", null);
+        menu.append("History (" + history.size() + ")", null);
+        menu.addCommand(new Command("Back", Command.BACK, 1));
+        menu.setCommandListener(new CommandListener() {
+            public void commandAction(Command c, Displayable d) {
+                if (c.getCommandType() == Command.BACK) { display.setCurrent(home); return; }
+                int i = menu.getSelectedIndex();
+                if (i == 0) {
+                    if (savedLocator != null) { currentLocator = savedLocator; startPlayback(savedLocator, true); if (savedPosition > 0) try { player.setMediaTime(savedPosition); } catch (Exception ignored) { } }
+                    else showError("There is no saved video yet.");
+                } else if (i == 1) showSavedItems(playlist, "Playlist", true);
+                else if (i == 2) showSavedItems(bookmarks, "Bookmarks", false);
+                else if (i == 3) showSavedItems(history, "History", false);
+            }
+        });
+        display.setCurrent(menu);
+    }
+
+    private void showSavedItems(final Vector items, String title, final boolean isPlaylist) {
+        final List list = new List(title, List.IMPLICIT);
+        for (int i = 0; i < items.size(); i++) list.append(shortName((String)items.elementAt(i)), null);
+        list.addCommand(new Command("Remove", Command.SCREEN, 1));
+        list.addCommand(new Command("Back", Command.BACK, 2));
+        list.setCommandListener(new CommandListener() {
+            public void commandAction(Command c, Displayable d) {
+                if (c.getCommandType() == Command.BACK) { showLibrary(); return; }
+                int i = list.getSelectedIndex(); if (i < 0 || i >= items.size()) return;
+                if ("Remove".equals(c.getLabel())) { items.removeElementAt(i); saveLibrary(); showSavedItems(items, "Library", isPlaylist); }
+                else { if (isPlaylist) playlistIndex = i; play((String)items.elementAt(i)); }
+            }
+        });
+        display.setCurrent(list);
+    }
+
+    private String shortName(String value) {
+        int slash = value.lastIndexOf('/'); String name = slash >= 0 ? value.substring(slash + 1) : value;
+        if (name.length() > 28) name = name.substring(0, 25) + "...";
+        return name;
+    }
+
+    private int indexOf(Vector v, String value) { for (int i=0;i<v.size();i++) if (value.equals(v.elementAt(i))) return i; return -1; }
+    private void addUnique(Vector v, String value) { if (value != null && indexOf(v, value) < 0) v.addElement(value); }
+    private void addFront(Vector v, String value, int limit) { if (value == null) return; int old=indexOf(v,value); if(old>=0)v.removeElementAt(old); v.insertElementAt(value,0); while(v.size()>limit)v.removeElementAt(v.size()-1); }
+
+    private void rememberPosition() {
+        if (player != null && currentLocator != null) {
+            try { long p = player.getMediaTime(); if (p >= 0) { savedLocator = currentLocator; savedPosition = p; saveLibrary(); } } catch (Exception ignored) { }
+        }
+    }
+
+    private String encodeVector(Vector v) {
+        StringBuffer b = new StringBuffer();
+        for (int i=0;i<v.size();i++) { if(i>0)b.append("\n"); b.append(((String)v.elementAt(i)).replace('\n',' ')); }
+        return b.toString();
+    }
+    private void decodeVector(Vector v, String data) {
+        v.removeAllElements(); int p=0;
+        while(p<data.length()) { int e=data.indexOf('\n',p); if(e<0)e=data.length(); if(e>p)v.addElement(data.substring(p,e)); p=e+1; }
+    }
+
+    private void loadLibrary() {
+        RecordStore rs=null;
+        try {
+            rs=RecordStore.openRecordStore("NokiaHDLib",true);
+            if(rs.getNumRecords()>0) {
+                String all=new String(rs.getRecord(1),"UTF-8");
+                int a=all.indexOf('\u0001'), b=all.indexOf('\u0001',a+1), c=all.indexOf('\u0001',b+1), d=all.indexOf('\u0001',c+1);
+                if(a>=0&&b>=0&&c>=0&&d>=0) {
+                    savedLocator=all.substring(0,a);
+                    try { savedPosition=Long.parseLong(all.substring(a+1,b)); } catch(Exception ignored) { }
+                    decodeVector(history,all.substring(b+1,c)); decodeVector(bookmarks,all.substring(c+1,d)); decodeVector(playlist,all.substring(d+1));
+                }
+            }
+        } catch(Exception ignored) { } finally { if(rs!=null)try{rs.closeRecordStore();}catch(Exception ignored){} }
+    }
+
+    private void saveLibrary() {
+        RecordStore rs=null;
+        try {
+            String data=(savedLocator==null?"":savedLocator)+"\u0001"+savedPosition+"\u0001"+encodeVector(history)+"\u0001"+encodeVector(bookmarks)+"\u0001"+encodeVector(playlist);
+            byte[] bytes=data.getBytes("UTF-8"); rs=RecordStore.openRecordStore("NokiaHDLib",true);
+            if(rs.getNumRecords()==0)rs.addRecord(bytes,0,bytes.length); else rs.setRecord(1,bytes,0,bytes.length);
+        } catch(Exception ignored) { } finally { if(rs!=null)try{rs.closeRecordStore();}catch(Exception ignored){} }
     }
 
     /** Direct-video surface for devices whose JSR-135 implementation supports it. */
