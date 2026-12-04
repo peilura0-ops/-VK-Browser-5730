@@ -57,43 +57,56 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         }
         protected void paint(Graphics g) {
             int w = getWidth(), h = getHeight();
-            g.setColor(9, 15, 25); g.fillRect(0, 0, w, h);
-            g.setColor(17, 29, 44); g.fillRect(0, 0, w, 46);
-            g.setColor(48, 198, 226); g.fillRect(0, 44, w, 2);
+            // Deep navy background with subtle geometric accents.
+            g.setColor(7, 13, 24); g.fillRect(0, 0, w, h);
+            g.setColor(11, 25, 42); g.fillRect(0, 0, w, 82);
+            g.setColor(16, 43, 62); g.fillArc(w - 92, -42, 130, 130, 0, 360);
+            g.setColor(20, 57, 75); g.fillArc(w - 70, -20, 86, 86, 0, 360);
+            g.setColor(47, 198, 225); g.fillRect(0, 79, w, 2);
 
-            g.setColor(245, 249, 252);
+            g.setColor(242, 249, 253);
             g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_MEDIUM));
-            g.drawString("NOKIA HD PLAYER", 10, 8, Graphics.TOP | Graphics.LEFT);
-            g.setColor(145, 169, 188);
+            g.drawString("NOKIA", 13, 10, Graphics.TOP | Graphics.LEFT);
+            g.setColor(61, 211, 231);
+            g.drawString("HD PLAYER", 13, 29, Graphics.TOP | Graphics.LEFT);
+            g.setColor(151, 177, 195);
             g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
-            g.drawString("MOVIE PLAYER  /  S60 EDITION", 10, 27, Graphics.TOP | Graphics.LEFT);
+            g.drawString("YOUR PERSONAL MOVIE CENTER", 13, 53, Graphics.TOP | Graphics.LEFT);
 
-            // Illustrated cover artwork, drawn with MIDP primitives (no external image required).
-            int cx = w / 2;
-            g.setColor(19, 42, 61); g.fillRoundRect(14, 58, w - 28, 112, 12, 12);
-            g.setColor(26, 73, 94); g.fillRoundRect(23, 67, w - 46, 94, 10, 10);
-            g.setColor(39, 139, 166); g.fillArc(cx - 36, 72, 72, 72, 0, 360);
-            g.setColor(48, 198, 226); g.fillArc(cx - 29, 79, 58, 58, 0, 360);
+            // Large illustrated movie tile.
+            int cardX = 10, cardY = 91, cardW = w - 20;
+            g.setColor(17, 36, 54); g.fillRoundRect(cardX, cardY, cardW, 105, 12, 12);
+            g.setColor(25, 66, 88); g.fillRoundRect(cardX + 5, cardY + 5, cardW - 10, 95, 10, 10);
+            g.setColor(38, 121, 145); g.fillArc(w / 2 - 31, cardY + 10, 62, 62, 0, 360);
+            g.setColor(54, 203, 226); g.fillArc(w / 2 - 25, cardY + 16, 50, 50, 0, 360);
             g.setColor(255, 255, 255);
-            int[] tx = {cx - 7, cx - 7, cx + 15};
-            int[] ty = {91, 126, 108};
-            g.fillTriangle(tx[0], ty[0], tx[1], ty[1], tx[2], ty[2]);
-            g.setColor(223, 244, 250);
+            g.fillTriangle(w / 2 - 5, cardY + 26, w / 2 - 5, cardY + 56, w / 2 + 15, cardY + 41);
+            g.setColor(237, 248, 252);
             g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_SMALL));
-            g.drawString("YOUR VIDEO LIBRARY", cx, 143, Graphics.HCENTER | Graphics.TOP);
+            g.drawString("READY TO PLAY", w / 2, cardY + 77, Graphics.HCENTER | Graphics.TOP);
 
-            g.setColor(24, 39, 55); g.fillRoundRect(10, 181, w - 20, 42, 8, 8);
-            g.setColor(48, 198, 226); g.fillRect(10, 181, 3, 42);
-            g.setColor(143, 166, 185);
+            // Status panel.
+            int sy = 205;
+            g.setColor(17, 31, 47); g.fillRoundRect(10, sy, w - 20, 39, 8, 8);
+            g.setColor(55, 207, 224); g.fillRoundRect(10, sy, 4, 39, 3, 3);
+            g.setColor(143, 169, 188);
             g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
-            g.drawString("PLAYER STATUS", 20, 186, Graphics.TOP | Graphics.LEFT);
-            g.setColor(240, 247, 251);
-            g.drawString(status, 20, 202, Graphics.TOP | Graphics.LEFT);
+            g.drawString("PLAYER STATUS", 21, sy + 5, Graphics.TOP | Graphics.LEFT);
+            g.setColor(242, 249, 252);
+            g.drawString(status, 21, sy + 20, Graphics.TOP | Graphics.LEFT);
 
-            g.setColor(137, 159, 177);
-            g.drawString("MP4  /  3GP  /  M4V", cx, 239, Graphics.HCENTER | Graphics.TOP);
-            g.drawString("Files on C: and E:  •  Internet URLs", cx, 256, Graphics.HCENTER | Graphics.TOP);
-            g.setColor(48, 198, 226); g.fillRect(0, h - 4, w, 4);
+            // Three compact feature chips.
+            int chipY = 253, chipW = (w - 28) / 3;
+            String[] labels = {"MP4", "3GP", "URL"};
+            for (int i = 0; i < labels.length; i++) {
+                int x = 10 + i * (chipW + 4);
+                g.setColor(19, 43, 59); g.fillRoundRect(x, chipY, chipW, 25, 6, 6);
+                g.setColor(68, 204, 225);
+                g.drawString(labels[i], x + chipW / 2, chipY + 7, Graphics.HCENTER | Graphics.TOP);
+            }
+            g.setColor(105, 132, 151);
+            g.drawString("MENU: browse  |  open URL  |  library", w / 2, 286, Graphics.HCENTER | Graphics.TOP);
+            g.setColor(45, 193, 221); g.fillRect(0, h - 4, w, 4);
         }
     }
 
