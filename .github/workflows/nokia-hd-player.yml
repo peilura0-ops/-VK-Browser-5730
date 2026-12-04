@@ -15,27 +15,65 @@ jobs:
           distribution: temurin
           java-version: '8'
           cache: maven
-      - name: Build MIDlet JAR
-        working-directory: Nokia-HD-Player
-        run: mvn --batch-mode clean package
-      - name: Create JAD
+      - name: Compile as Java ME bytecode and preverify
         working-directory: Nokia-HD-Player
         shell: bash
         run: |
-          mkdir -p dist
-          cp target/nokia-hd-player-1.0.0.jar dist/NokiaHDPlayer.jar
-          SIZE=$(stat -c%s dist/NokiaHDPlayer.jar)
-          cat > dist/NokiaHDPlayer.jad <<EOF
+          set -euo pipefail
+          mvn --batch-mode dependency:copy-dependencies -DincludeScope=provided -DoutputDirectory=target/deps
+          mkdir -p target/raw target/classes dist
+          API_CP="$(find target/deps -name '*.jar' -printf '%p:' | sed 's/:$//')"
+          java -cp "target/deps/*" org.eclipse.jdt.internal.compiler.batch.Main \
+            -1.3 -target 1.1 -encoding UTF-8 \
+            -classpath "$API_CP" -d target/raw \
+            src/main/java/NokiaHDPlayer.java
+          {
+            echo "-injars target/raw"
+            echo "-outjars target/classes"
+            find target/deps -name '*.jar' -print | while read f; do echo "-libraryjars $f"; done
+            echo "-dontshrink"
+            echo "-dontoptimize"
+            echo "-dontobfuscate"
+            echo "-microedition"
+            echo "-target 1.1"
+          } > target/proguard.pro
+          java -cp "target/deps/*" proguard.ProGuard @target/proguard.pro
+          cat > target/MANIFEST.MF <<'EOF'
+          Manifest-Version: 1.0
           MIDlet-1: Nokia HD Player, , NokiaHDPlayer
           MIDlet-Name: Nokia HD Player
-          MIDlet-Version: 1.0.0
+          MIDlet-Version: 1.0.1
           MIDlet-Vendor: peilura0-ops
-          MIDlet-Configuration: CLDC-1.1
-          MIDlet-Profile: MIDP-2.0
+          MicroEdition-Configuration: CLDC-1.1
+          MicroEdition-Profile: MIDP-2.0
           MIDlet-Permissions: javax.microedition.io.Connector.file.read
-          MIDlet-Jar-URL: NokiaHDPlayer.jar
-          MIDlet-Jar-Size: $SIZE
+          
           EOF
+          jar cfm dist/NokiaHDPlayer.jar target/MANIFEST.MF -C target/classes .
+          python3 - <<'PY'
+          import zipfile, struct, sys
+          path='dist/NokiaHDPlayer.jar'
+          with zipfile.ZipFile(path) as z:
+              classes=[n for n in z.namelist() if n.endswith('.class')]
+              if not classes: raise SystemExit('No class files in JAR')
+              for name in classes:
+                  data=z.read(name)
+                  minor, major=struct.unpack('>HH', data[4:8])
+                  print(f'{name}: class version {major}.{minor}')
+                  if major != 45 or minor != 3:
+                      raise SystemExit(f'Not CLDC 1.1 compatible: {major}.{minor}')
+          size=__import__('os').path.getsize(path)
+          with open('dist/NokiaHDPlayer.jad','w') as f:
+              f.write('MIDlet-1: Nokia HD Player, , NokiaHDPlayer\n')
+              f.write('MIDlet-Name: Nokia HD Player\n')
+              f.write('MIDlet-Version: 1.0.1\n')
+              f.write('MIDlet-Vendor: peilura0-ops\n')
+              f.write('MIDlet-Configuration: CLDC-1.1\n')
+              f.write('MIDlet-Profile: MIDP-2.0\n')
+              f.write('MIDlet-Permissions: javax.microedition.io.Connector.file.read\n')
+              f.write('MIDlet-Jar-URL: NokiaHDPlayer.jar\n')
+              f.write(f'MIDlet-Jar-Size: {size}\n')
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: Nokia-HD-Player-JAR-JAD
