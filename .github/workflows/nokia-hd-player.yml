@@ -1,0 +1,43 @@
+name: Build Nokia HD Player
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Nokia-HD-Player/**'
+      - '.github/workflows/nokia-hd-player.yml'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+          cache: maven
+      - name: Build MIDlet JAR
+        working-directory: Nokia-HD-Player
+        run: mvn --batch-mode clean package
+      - name: Create JAD
+        working-directory: Nokia-HD-Player
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/nokia-hd-player-1.0.0.jar dist/NokiaHDPlayer.jar
+          SIZE=$(stat -c%s dist/NokiaHDPlayer.jar)
+          cat > dist/NokiaHDPlayer.jad <<EOF
+          MIDlet-1: Nokia HD Player, , NokiaHDPlayer
+          MIDlet-Name: Nokia HD Player
+          MIDlet-Version: 1.0.0
+          MIDlet-Vendor: peilura0-ops
+          MIDlet-Configuration: CLDC-1.1
+          MIDlet-Profile: MIDP-2.0
+          MIDlet-Permissions: javax.microedition.io.Connector.file.read
+          MIDlet-Jar-URL: NokiaHDPlayer.jar
+          MIDlet-Jar-Size: $SIZE
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nokia-HD-Player-JAR-JAD
+          path: Nokia-HD-Player/dist/*
+          if-no-files-found: error
