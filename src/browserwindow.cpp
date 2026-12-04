@@ -141,6 +141,24 @@ void BrowserWindow::updateWindowTitle(const QString &title)
         setWindowTitle(title.isEmpty() ? tr("VK Browser 5730") : title);
 }
 
+void BrowserWindow::goBack()
+{
+    QWebView *view = currentView();
+    if (view) view->back();
+}
+
+void BrowserWindow::goForward()
+{
+    QWebView *view = currentView();
+    if (view) view->forward();
+}
+
+void BrowserWindow::reloadPage()
+{
+    QWebView *view = currentView();
+    if (view) view->reload();
+}
+
 void BrowserWindow::goHome()
 {
     QWebView *view = currentView();
