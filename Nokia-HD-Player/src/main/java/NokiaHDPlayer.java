@@ -15,7 +15,8 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
     private String status = "Ready";
     private final Command open = new Command("Browse files", Command.SCREEN, 1);
     private final Command openUrl = new Command("Open URL", Command.SCREEN, 2);
-    private final Command exit = new Command("Exit", Command.EXIT, 3);
+    private final Command findStream = new Command("Find stream from page", Command.SCREEN, 3);
+    private final Command exit = new Command("Exit", Command.EXIT, 4);
     private Player player;
 
     public NokiaHDPlayer() { home = new HomeScreen(); }
@@ -27,6 +28,7 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
     public void commandAction(Command c, Displayable d) {
         if (c == open) showRoots();
         else if (c == openUrl) showUrlInput();
+        else if (c == findStream) showPageInput();
         else if (c == exit) { closePlayer(); notifyDestroyed(); }
     }
 
@@ -35,6 +37,7 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         HomeScreen() {
             addCommand(open);
             addCommand(openUrl);
+            addCommand(findStream);
             addCommand(exit);
             setCommandListener(NokiaHDPlayer.this);
         }
@@ -100,6 +103,154 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
             }
         });
         display.setCurrent(box);
+    }
+
+    /** Ask for a public page URL and look only for standard, openly declared media links. */
+    private void showPageInput() {
+        final TextBox box = new TextBox("Find video on page", "https://", 512, TextField.URL);
+        final Command find = new Command("Find", Command.OK, 1);
+        final Command back = new Command("Back", Command.BACK, 2);
+        box.addCommand(find);
+        box.addCommand(back);
+        box.setCommandListener(new CommandListener() {
+            public void commandAction(Command c, Displayable d) {
+                if (c == back) { display.setCurrent(home); return; }
+                if (c == find) {
+                    String page = trim(box.getString());
+                    if (!(page.startsWith("http://") || page.startsWith("https://"))) {
+                        showError("Enter a full HTTP or HTTPS page address.");
+                        return;
+                    }
+                    findPublicMedia(page);
+                }
+            }
+        });
+        display.setCurrent(box);
+    }
+
+    /** Fetch a small public HTML page and inspect standard video tags and Open Graph metadata.
+     * This does not execute JavaScript or bypass logins, DRM, paywalls, or access controls. */
+    private void findPublicMedia(String page) {
+        HttpConnection connection = null;
+        InputStream input = null;
+        try {
+            connection = (HttpConnection)Connector.open(page, Connector.READ, true);
+            connection.setRequestMethod(HttpConnection.GET);
+            connection.setRequestProperty("Accept", "text/html,*/*");
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+            String type = connection.getHeaderField("Content-Type");
+            if (type != null && type.toLowerCase().indexOf("text/html") < 0)
+                throw new IOException("The address is not an HTML page.");
+            input = connection.openInputStream();
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[1024];
+            int total = 0, count;
+            while ((count = input.read(buffer)) != -1 && total < 262144) {
+                int allowed = count;
+                if (total + allowed > 262144) allowed = 262144 - total;
+                bytes.write(buffer, 0, allowed);
+                total += allowed;
+            }
+            String html = new String(bytes.toByteArray(), "UTF-8");
+            String media = findDeclaredMedia(html, page);
+            if (media == null)
+                throw new IOException("No direct public MP4/3GP/M4V link was found in standard HTML video tags or Open Graph metadata.");
+            play(media);
+        } catch (Exception ex) {
+            showError("Could not find a directly declared compatible video. This finder supports public HTML video/source tags and og:video metadata only; it cannot process JavaScript players or protected streams.\n\n" + ex.toString());
+        } finally {
+            if (input != null) try { input.close(); } catch (IOException ignored) { }
+            if (connection != null) try { connection.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    private String findDeclaredMedia(String html, String page) {
+        String lower = html.toLowerCase();
+        String[] keys = {"og:video:url", "og:video", "content=\""};
+        for (int i = 0; i < 2; i++) {
+            int p = lower.indexOf(keys[i]);
+            if (p >= 0) {
+                int tagStart = lower.lastIndexOf("<meta", p);
+                int tagEnd = lower.indexOf(">", p);
+                if (tagStart >= 0 && tagEnd > p) {
+                    String tag = html.substring(tagStart, tagEnd + 1);
+                    String candidate = attribute(tag, "content");
+                    if (isDirectMedia(candidate)) return resolveUrl(page, cleanUrl(candidate));
+                }
+            }
+        }
+        int p = 0;
+        while (p < lower.length()) {
+            int video = lower.indexOf("<video", p);
+            int source = lower.indexOf("<source", p);
+            int next = video < 0 ? source : (source < 0 ? video : Math.min(video, source));
+            if (next < 0) break;
+            int end = lower.indexOf(">", next);
+            if (end < 0) break;
+            String tag = html.substring(next, end + 1);
+            String candidate = attribute(tag, "src");
+            if (isDirectMedia(candidate)) return resolveUrl(page, cleanUrl(candidate));
+            p = end + 1;
+        }
+        p = 0;
+        while (p < lower.length()) {
+            int a = lower.indexOf("href", p);
+            if (a < 0) break;
+            int end = lower.indexOf(">", a);
+            if (end < 0) break;
+            String tag = html.substring(Math.max(0, lower.lastIndexOf("<", a)), end + 1);
+            String candidate = attribute(tag, "href");
+            if (isDirectMedia(candidate)) return resolveUrl(page, cleanUrl(candidate));
+            p = end + 1;
+        }
+        return null;
+    }
+
+    private String attribute(String tag, String name) {
+        String lower = tag.toLowerCase();
+        int p = lower.indexOf(name.toLowerCase());
+        while (p >= 0) {
+            int before = p - 1;
+            if (before >= 0 && (lower.charAt(before) == ' ' || lower.charAt(before) == '<')) {
+                int eq = lower.indexOf("=", p + name.length());
+                if (eq > 0) {
+                    int q = eq + 1;
+                    while (q < tag.length() && tag.charAt(q) <= ' ') q++;
+                    if (q < tag.length() && (tag.charAt(q) == '"' || tag.charAt(q) == '\'')) {
+                        char quote = tag.charAt(q++);
+                        int finish = tag.indexOf(quote, q);
+                        if (finish > q) return tag.substring(q, finish);
+                    }
+                }
+            }
+            p = lower.indexOf(name.toLowerCase(), p + name.length());
+        }
+        return null;
+    }
+
+    private boolean isDirectMedia(String value) {
+        if (value == null) return false;
+        String v = value.toLowerCase();
+        int q = v.indexOf('?'); if (q >= 0) v = v.substring(0, q);
+        int hash = v.indexOf('#'); if (hash >= 0) v = v.substring(0, hash);
+        return v.endsWith(".mp4") || v.endsWith(".3gp") || v.endsWith(".m4v");
+    }
+
+    private String cleanUrl(String value) {
+        String v = value;
+        int amp = v.indexOf("&amp;"); if (amp >= 0) v = v.substring(0, amp) + "&" + v.substring(amp + 5);
+        return v;
+    }
+
+    private String resolveUrl(String page, String media) {
+        if (media.startsWith("http://") || media.startsWith("https://")) return media;
+        int scheme = page.indexOf("://");
+        int hostEnd = page.indexOf("/", scheme + 3);
+        String origin = hostEnd < 0 ? page : page.substring(0, hostEnd);
+        if (media.startsWith("/")) return origin + media;
+        int slash = page.lastIndexOf("/");
+        return page.substring(0, slash + 1) + media;
     }
 
     private String trim(String s) {
