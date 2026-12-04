@@ -448,14 +448,8 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
                     }
                 });
                 directMode = true;
-                // Attach the Canvas first so S60 has a real display surface.
+                // Attach the Canvas first; activate video only after prefetch. 
                 display.setCurrent(canvas);
-                try { videoControl.setDisplayLocation(0, 0); } catch (Exception ignored) { }
-                try {
-                    int cw = canvas.getWidth(), ch = canvas.getHeight();
-                    if (cw > 0 && ch > 0) videoControl.setDisplaySize(cw, ch);
-                } catch (Exception ignored) { }
-                videoControl.setVisible(true);
             } else {
                 Item video = (Item)videoControl.initDisplayMode(VideoControl.USE_GUI_PRIMITIVE, null);
                 if (video == null) throw new MediaException("GUI video item unavailable");
@@ -485,6 +479,21 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
             }
 
             player.prefetch();
+            if (useDirectVideo) {
+                boolean fullscreen = false;
+                try {
+                    videoControl.setDisplayFullScreen(true);
+                    fullscreen = true;
+                } catch (Exception ignored) { }
+                if (!fullscreen) {
+                    try {
+                        videoControl.setDisplayLocation(0, 0);
+                        int cw = home.getWidth(), ch = home.getHeight();
+                        if (cw > 0 && ch > 0) videoControl.setDisplaySize(cw, ch);
+                    } catch (Exception ignored) { }
+                }
+            }
+            videoControl.setVisible(true);
             player.start();
             paused = false;
             status = "Playing";
@@ -636,11 +645,7 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
     /** Direct-video surface for devices whose JSR-135 implementation supports it. */
     private final class VideoCanvas extends Canvas {
         protected void paint(Graphics g) {
-            g.setColor(0, 0, 0);
-            g.fillRect(0, 0, getWidth(), getHeight());
-            g.setColor(220, 235, 245);
-            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
-            g.drawString(paused ? "PAUSED" : "VIDEO OUTPUT", 5, 5, Graphics.TOP | Graphics.LEFT);
+            // Keep the Canvas transparent for S60 hardware video overlays.
         }
     }
 
