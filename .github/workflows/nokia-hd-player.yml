@@ -31,6 +31,7 @@ jobs:
             echo "-injars $PWD/target/raw"
             echo "-outjars $PWD/target/classes"
             find "$PWD/target/deps" -name '*.jar' -print | while read f; do echo "-libraryjars $f"; done
+            echo "-libraryjars $JAVA_HOME/jmods/java.base.jmod(!**.jar;!module-info.class)"
             echo "-dontshrink"
             echo "-dontoptimize"
             echo "-dontobfuscate"
