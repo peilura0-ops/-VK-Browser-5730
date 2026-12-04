@@ -19,6 +19,9 @@ public:
 
 private slots:
     void openAddress();
+    void goBack();
+    void goForward();
+    void reloadPage();
     void updateAddress(const QUrl &url);
     void updateWindowTitle(const QString &title);
     void goHome();
