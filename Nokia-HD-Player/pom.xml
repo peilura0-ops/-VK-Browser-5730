@@ -2,18 +2,14 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
  xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
  <modelVersion>4.0.0</modelVersion>
- <groupId>peilura0.ops</groupId><artifactId>nokia-hd-player</artifactId><version>1.0.0</version>
- <properties><maven.compiler.source>8</maven.compiler.source><maven.compiler.target>8</maven.compiler.target><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
+ <groupId>peilura0.ops</groupId><artifactId>nokia-hd-player</artifactId><version>1.0.1</version>
+ <properties><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
  <dependencies>
   <dependency><groupId>org.microemu</groupId><artifactId>microemu-cldc</artifactId><version>2.0.4</version><scope>provided</scope></dependency>
   <dependency><groupId>org.microemu</groupId><artifactId>microemu-midp</artifactId><version>2.0.4</version><scope>provided</scope></dependency>
   <dependency><groupId>org.microemu</groupId><artifactId>microemu-jsr-75</artifactId><version>2.0.4</version><scope>provided</scope></dependency>
   <dependency><groupId>org.microemu</groupId><artifactId>microemu-jsr-135</artifactId><version>2.0.4</version><scope>provided</scope></dependency>
+  <dependency><groupId>org.eclipse.jdt</groupId><artifactId>ecj</artifactId><version>3.32.0</version><scope>provided</scope></dependency>
+  <dependency><groupId>com.guardsquare</groupId><artifactId>proguard-base</artifactId><version>7.4.2</version><scope>provided</scope></dependency>
  </dependencies>
- <build><plugins>
-  <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version><configuration><release>8</release></configuration></plugin>
-  <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-jar-plugin</artifactId><version>3.4.2</version><configuration><archive><manifestEntries>
-   <MIDlet-1>Nokia HD Player, , NokiaHDPlayer</MIDlet-1><MIDlet-Name>Nokia HD Player</MIDlet-Name><MIDlet-Version>1.0.0</MIDlet-Version><MIDlet-Vendor>peilura0-ops</MIDlet-Vendor><MIDlet-Configuration>CLDC-1.1</MIDlet-Configuration><MIDlet-Profile>MIDP-2.0</MIDlet-Profile><MIDlet-Permissions>javax.microedition.io.Connector.file.read</MIDlet-Permissions>
-  </manifestEntries></archive></configuration></plugin>
- </plugins></build>
 </project>
