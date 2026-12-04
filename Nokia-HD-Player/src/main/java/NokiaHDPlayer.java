@@ -32,6 +32,9 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
     private boolean directMode;
     private VolumeControl volumeControl;
     private int volumeLevel = 80;
+    private HttpConnection streamConnection;
+    private InputStream streamInput;
+    private String activeMimeType;
 
     public NokiaHDPlayer() { loadLibrary(); home = new HomeScreen(); }
 
@@ -410,6 +413,53 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         return "Try a direct MP4/3GP media URL. Redirects are followed automatically, but the phone still needs a compatible codec.";
     }
 
+    private String mimeFromLocator(String locator) {
+        if (locator == null) return null;
+        String value = locator.toLowerCase();
+        int q = value.indexOf('?'); if (q >= 0) value = value.substring(0, q);
+        int h = value.indexOf('#'); if (h >= 0) value = value.substring(0, h);
+        if (value.endsWith(".mp4") || value.endsWith(".m4v")) return "video/mp4";
+        if (value.endsWith(".3gp")) return "video/3gpp";
+        if (value.endsWith(".mp3")) return "audio/mpeg";
+        if (value.endsWith(".wav")) return "audio/wav";
+        if (value.endsWith(".aac")) return "audio/aac";
+        if (value.endsWith(".amr")) return "audio/amr";
+        if (value.endsWith(".mid") || value.endsWith(".midi")) return "audio/midi";
+        return null;
+    }
+
+    private String cleanMimeType(String type, String locator) {
+        if (type != null) {
+            int semicolon = type.indexOf(';');
+            if (semicolon >= 0) type = type.substring(0, semicolon);
+            type = trim(type).toLowerCase();
+            if (type.length() > 0 && !"application/octet-stream".equals(type) &&
+                !"binary/octet-stream".equals(type)) return type;
+        }
+        return mimeFromLocator(locator);
+    }
+
+    /** Open HTTP media as a stream so MIME type is known even when the URL has query parameters. */
+    private void createSourcePlayer(String locator) throws IOException, MediaException {
+        activeMimeType = mimeFromLocator(locator);
+        if (locator.startsWith("http://") || locator.startsWith("https://")) {
+            String address = followRedirects(locator);
+            streamConnection = (HttpConnection)Connector.open(address, Connector.READ, true);
+            streamConnection.setRequestMethod(HttpConnection.GET);
+            streamConnection.setRequestProperty("User-Agent", "NokiaHDPlayer/1.1");
+            streamConnection.setRequestProperty("Accept", "video/mp4,video/3gpp,audio/*,*/*");
+            int code = streamConnection.getResponseCode();
+            if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+            activeMimeType = cleanMimeType(streamConnection.getHeaderField("Content-Type"), address);
+            if (activeMimeType == null)
+                throw new IOException("The server did not provide a supported media type or file extension.");
+            streamInput = streamConnection.openInputStream();
+            player = Manager.createPlayer(streamInput, activeMimeType);
+        } else {
+            player = Manager.createPlayer(locator);
+        }
+    }
+
     /** Start playback using direct video output first; offer GUI output as a fallback. */
     private void play(String locator) {
         rememberPosition();
@@ -428,18 +478,14 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         status = "Opening video...";
         home.repaint();
         try {
-            String playableLocator = locator;
-            if (locator.startsWith("http://") || locator.startsWith("https://"))
-                playableLocator = followRedirects(locator);
-
-            player = Manager.createPlayer(playableLocator);
+            createSourcePlayer(locator);
             player.realize();
             volumeControl = (VolumeControl)player.getControl("VolumeControl");
             if (volumeControl != null) {
                 try { volumeControl.setLevel(volumeLevel); } catch (Exception ignored) { }
             }
             videoControl = (VideoControl)player.getControl("VideoControl");
-            if (videoControl == null && isAudio(locator)) {
+            if (videoControl == null && (isAudio(locator) || (activeMimeType != null && activeMimeType.startsWith("audio/")))) {
                 Form audio = new Form("Now playing");
                 audio.append("CORE-STYLE AUDIO PLAYER");
                 audio.append(shortName(locator));
@@ -714,6 +760,15 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         }
         videoControl = null;
         volumeControl = null;
+        if (streamInput != null) {
+            try { streamInput.close(); } catch (IOException ignored) { }
+            streamInput = null;
+        }
+        if (streamConnection != null) {
+            try { streamConnection.close(); } catch (IOException ignored) { }
+            streamConnection = null;
+        }
+        activeMimeType = null;
         paused = false;
     }
 
