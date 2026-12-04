@@ -420,8 +420,6 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
             if (useDirectVideo) {
                 final VideoCanvas canvas = new VideoCanvas();
                 videoControl.initDisplayMode(VideoControl.USE_DIRECT_VIDEO, canvas);
-                videoControl.setDisplayFullScreen(true);
-                videoControl.setVisible(true);
                 canvas.addCommand(new Command("Pause", Command.ITEM, 1));
                 canvas.addCommand(new Command("GUI view", Command.SCREEN, 2));
                 canvas.addCommand(new Command("Bookmark", Command.ITEM, 3));
@@ -437,7 +435,14 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
                     }
                 });
                 directMode = true;
+                // Attach the Canvas first so S60 has a real display surface.
                 display.setCurrent(canvas);
+                try { videoControl.setDisplayLocation(0, 0); } catch (Exception ignored) { }
+                try {
+                    int cw = canvas.getWidth(), ch = canvas.getHeight();
+                    if (cw > 0 && ch > 0) videoControl.setDisplaySize(cw, ch);
+                } catch (Exception ignored) { }
+                videoControl.setVisible(true);
             } else {
                 Item video = (Item)videoControl.initDisplayMode(VideoControl.USE_GUI_PRIMITIVE, null);
                 if (video == null) throw new MediaException("GUI video item unavailable");
@@ -461,6 +466,9 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
                 });
                 directMode = false;
                 display.setCurrent(screen);
+                // Explicitly show the GUI video item on firmware that does not
+                // automatically reveal it when the Form becomes current.
+                videoControl.setVisible(true);
             }
 
             player.prefetch();
