@@ -5,7 +5,8 @@ import javax.microedition.media.control.*;
 import javax.microedition.io.*;
 import javax.microedition.io.file.*;
 import java.io.*;
-import java.util.*;
+import java.util.Enumeration;
+import java.util.Vector;
 
 /** Nokia HD Player - cover-style home screen and URL playback for S60. */
 public final class NokiaHDPlayer extends MIDlet implements CommandListener {
