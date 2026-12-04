@@ -171,13 +171,65 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         return n.endsWith(".mp4") || n.endsWith(".3gp") || n.endsWith(".m4v");
     }
 
-    /** Accepts a file URL or a direct HTTP(S) media URL. */
+    /** Follow ordinary HTTP redirects before handing the media URL to JSR-135. */
+    private String followRedirects(String address) throws IOException {
+        String current = address;
+        for (int i = 0; i < 5; i++) {
+            HttpConnection connection = null;
+            try {
+                connection = (HttpConnection)Connector.open(current, Connector.READ, true);
+                connection.setRequestMethod(HttpConnection.GET);
+                int code = connection.getResponseCode();
+                if (code == HttpConnection.HTTP_MOVED_PERM ||
+                    code == HttpConnection.HTTP_MOVED_TEMP ||
+                    code == HttpConnection.HTTP_SEE_OTHER ||
+                    code == 307 || code == 308) {
+                    String next = connection.getHeaderField("Location");
+                    if (next == null || next.length() == 0) return current;
+                    if (next.startsWith("/")) {
+                        String base = current;
+                        int scheme = base.indexOf("://");
+                        int slash = base.indexOf('/', scheme + 3);
+                        base = slash < 0 ? base : base.substring(0, slash);
+                        current = base + next;
+                    } else {
+                        current = next;
+                    }
+                } else {
+                    return current;
+                }
+            } finally {
+                if (connection != null) try { connection.close(); } catch (IOException ignored) { }
+            }
+        }
+        return current;
+    }
+
+    private boolean isYouTubeOrVkPage(String address) {
+        String a = address.toLowerCase();
+        return a.indexOf("youtube.com/") >= 0 || a.indexOf("youtu.be/") >= 0 ||
+               a.indexOf("vk.com/video") >= 0 || a.indexOf("vkvideo.ru/") >= 0;
+    }
+
+    private String linkHint(String address) {
+        String a = address.toLowerCase();
+        if (isYouTubeOrVkPage(address))
+            return "This is a YouTube/VK webpage link. Java ME cannot extract its protected video stream by itself; a compatible resolver service is still required.";
+        if (a.indexOf(".m3u8") >= 0)
+            return "This is an HLS/M3U8 stream. The phone's JSR-135 player may not support HLS playlists or their codecs.";
+        return "Try a direct MP4/3GP media URL. Redirects are followed automatically, but the phone still needs a compatible codec.";
+    }
+
+    /** Accepts local files and HTTP(S) links, including ordinary redirect URLs. */
     private void play(String locator) {
         closePlayer();
         status = "Opening video...";
         home.repaint();
         try {
-            player = Manager.createPlayer(locator);
+            String playableLocator = locator;
+            if (locator.startsWith("http://") || locator.startsWith("https://"))
+                playableLocator = followRedirects(locator);
+            player = Manager.createPlayer(playableLocator);
             player.realize();
             VideoControl vc = (VideoControl)player.getControl("VideoControl");
             if (vc == null) throw new MediaException("VideoControl is unavailable");
@@ -207,7 +259,8 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
             closePlayer();
             status = "Cannot play this source";
             home.repaint();
-            showError("The phone could not play this source. Check the URL and try a direct MP4/3GP stream. Some websites require browser scripts, cookies or modern streaming protocols that Java ME cannot handle.\n\n" + ex.toString());
+            showError("The phone could not play this source. " + linkHint(locator) +
+                "\n\nDetails: " + ex.toString());
         }
     }
 
