@@ -30,6 +30,8 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
     private VideoControl videoControl;
     private boolean paused;
     private boolean directMode;
+    private VolumeControl volumeControl;
+    private int volumeLevel = 80;
 
     public NokiaHDPlayer() { loadLibrary(); home = new HomeScreen(); }
 
@@ -310,7 +312,7 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
             Enumeration e = dir.list();
             while (e.hasMoreElements()) {
                 String name = (String)e.nextElement();
-                if (name.endsWith("/") || isVideo(name)) {
+                if (name.endsWith("/") || isMedia(name)) {
                     list.append(name, null); targets.addElement(path + name);
                 }
             }
@@ -352,6 +354,12 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         String n = name.toLowerCase();
         return n.endsWith(".mp4") || n.endsWith(".3gp") || n.endsWith(".m4v");
     }
+    private boolean isAudio(String name) {
+        String n = name.toLowerCase();
+        return n.endsWith(".mp3") || n.endsWith(".wav") || n.endsWith(".aac") ||
+               n.endsWith(".amr") || n.endsWith(".mid") || n.endsWith(".midi");
+    }
+    private boolean isMedia(String name) { return isVideo(name) || isAudio(name); }
 
     /** Follow ordinary HTTP redirects before handing the media URL to JSR-135. */
     private String followRedirects(String address) throws IOException {
@@ -426,9 +434,40 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
 
             player = Manager.createPlayer(playableLocator);
             player.realize();
+            volumeControl = (VolumeControl)player.getControl("VolumeControl");
+            if (volumeControl != null) {
+                try { volumeControl.setLevel(volumeLevel); } catch (Exception ignored) { }
+            }
             videoControl = (VideoControl)player.getControl("VideoControl");
+            if (videoControl == null && isAudio(locator)) {
+                Form audio = new Form("Now playing");
+                audio.append("CORE-STYLE AUDIO PLAYER");
+                audio.append(shortName(locator));
+                audio.append("Status: Playing");
+                audio.append("Volume: " + volumeLevel + "%");
+                audio.addCommand(new Command("Pause", Command.ITEM, 1));
+                audio.addCommand(new Command("Volume +", Command.SCREEN, 2));
+                audio.addCommand(new Command("Volume -", Command.SCREEN, 3));
+                audio.addCommand(new Command("Bookmark", Command.ITEM, 4));
+                audio.addCommand(new Command("Next", Command.ITEM, 5));
+                audio.addCommand(new Command("Previous", Command.ITEM, 6));
+                audio.addCommand(new Command("Stop", Command.STOP, 7));
+                audio.addCommand(new Command("Home", Command.BACK, 8));
+                audio.setCommandListener(new CommandListener() {
+                    public void commandAction(Command c, Displayable d) { handlePlaybackCommand(c); }
+                });
+                directMode = false;
+                display.setCurrent(audio);
+                player.prefetch();
+                player.start();
+                paused = false;
+                status = "Playing audio";
+                home.repaint();
+                saveLibrary();
+                return;
+            }
             if (videoControl == null)
-                throw new MediaException("VideoControl unavailable: audio-only source or unsupported video codec");
+                throw new MediaException("VideoControl unavailable: unsupported video codec or media type");
 
             if (useDirectVideo) {
                 final VideoCanvas canvas = new VideoCanvas();
@@ -440,8 +479,10 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
                 canvas.addCommand(new Command("+30s", Command.ITEM, 5));
                 canvas.addCommand(new Command("Next", Command.ITEM, 6));
                 canvas.addCommand(new Command("Previous", Command.ITEM, 7));
-                canvas.addCommand(new Command("Stop", Command.STOP, 8));
-                canvas.addCommand(new Command("Home", Command.BACK, 9));
+                canvas.addCommand(new Command("Volume +", Command.SCREEN, 8));
+                canvas.addCommand(new Command("Volume -", Command.SCREEN, 9));
+                canvas.addCommand(new Command("Stop", Command.STOP, 10));
+                canvas.addCommand(new Command("Home", Command.BACK, 11));
                 canvas.setCommandListener(new CommandListener() {
                     public void commandAction(Command c, Displayable d) {
                         handlePlaybackCommand(c);
@@ -464,8 +505,10 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
                 screen.addCommand(new Command("+30s", Command.ITEM, 5));
                 screen.addCommand(new Command("Next", Command.ITEM, 6));
                 screen.addCommand(new Command("Previous", Command.ITEM, 7));
-                screen.addCommand(new Command("Stop", Command.STOP, 8));
-                screen.addCommand(new Command("Home", Command.BACK, 9));
+                screen.addCommand(new Command("Volume +", Command.SCREEN, 8));
+                screen.addCommand(new Command("Volume -", Command.SCREEN, 9));
+                screen.addCommand(new Command("Stop", Command.STOP, 10));
+                screen.addCommand(new Command("Home", Command.BACK, 11));
                 screen.setCommandListener(new CommandListener() {
                     public void commandAction(Command c, Displayable d) {
                         handlePlaybackCommand(c);
@@ -522,6 +565,8 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         if ("+30s".equals(label)) { seekBy(30000L); return; }
         if ("Next".equals(label)) { playPlaylist(playlistIndex + 1); return; }
         if ("Previous".equals(label)) { playPlaylist(playlistIndex - 1); return; }
+        if ("Volume +".equals(label)) { changeVolume(10); return; }
+        if ("Volume -".equals(label)) { changeVolume(-10); return; }
         if (type == Command.ITEM) {
             try {
                 if (player == null) return;
@@ -535,6 +580,18 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
         } else if (type == Command.STOP || type == Command.BACK) {
             rememberPosition(); closePlayer(); currentLocator = null; status = "Stopped"; display.setCurrent(home); home.repaint(); saveLibrary();
         }
+    }
+
+    private void changeVolume(int delta) {
+        if (volumeControl == null) { showError("Volume control is not available for this media."); return; }
+        try {
+            volumeLevel += delta;
+            if (volumeLevel < 0) volumeLevel = 0;
+            if (volumeLevel > 100) volumeLevel = 100;
+            volumeLevel = volumeControl.setLevel(volumeLevel);
+            status = "Volume: " + volumeLevel + "%";
+            home.repaint();
+        } catch (Exception ex) { showError("Could not change volume: " + ex.toString()); }
     }
 
     private void seekBy(long delta) {
@@ -656,6 +713,7 @@ public final class NokiaHDPlayer extends MIDlet implements CommandListener {
             player = null;
         }
         videoControl = null;
+        volumeControl = null;
         paused = false;
     }
 
